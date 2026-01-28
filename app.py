@@ -1,15 +1,19 @@
 import streamlit as st
 import pandas as pd
 import matplotlib.pyplot as plt
-from sklearn.preprocessing import StandardScaler
 from sklearn.cluster import KMeans
-from sklearn.decomposition import PCA
+from sklearn.preprocessing import StandardScaler
 
 # =========================
-# App Title
+# 1️⃣ App Title & Description
 # =========================
-st.title("Wholesale Customers Segmentation")
-st.write("Customer grouping using K-Means clustering based on annual spending.")
+st.set_page_config(page_title="Customer Segmentation Dashboard", layout="wide")
+
+st.title("🟢 Customer Segmentation Dashboard")
+st.write(
+    "This system uses **K-Means Clustering** to group customers based on their "
+    "purchasing behavior and similarities."
+)
 
 # =========================
 # Load Dataset
@@ -20,101 +24,122 @@ def load_data():
 
 df = load_data()
 
-st.subheader("Dataset Preview")
-st.dataframe(df.head())
+numeric_cols = df.select_dtypes(include=["int64", "float64"]).columns.tolist()
 
 # =========================
-# Feature Selection
+# 2️⃣ Input Section (Sidebar)
 # =========================
-spending_features = [
-    'Fresh', 'Milk', 'Grocery',
-    'Frozen', 'Detergents_Paper', 'Delicassen'
-]
+st.sidebar.header("🔧 Clustering Controls")
 
-X = df[spending_features]
+feature_1 = st.sidebar.selectbox("Select Feature 1", numeric_cols, index=2)
+feature_2 = st.sidebar.selectbox("Select Feature 2", numeric_cols, index=3)
 
-# =========================
-# Data Scaling
-# =========================
-scaler = StandardScaler()
-X_scaled = scaler.fit_transform(X)
-
-# =========================
-# Sidebar - K Selection
-# =========================
-st.sidebar.header("Clustering Settings")
-k = st.sidebar.slider("Select Number of Clusters (K)", 2, 10, 4)
-
-# =========================
-# Elbow Method
-# =========================
-st.subheader("Elbow Method")
-
-inertia = []
-K_range = range(1, 11)
-
-for i in K_range:
-    km = KMeans(n_clusters=i, random_state=42)
-    km.fit(X_scaled)
-    inertia.append(km.inertia_)
-
-fig1, ax1 = plt.subplots()
-ax1.plot(K_range, inertia, marker='o')
-ax1.set_xlabel("Number of Clusters (K)")
-ax1.set_ylabel("Inertia")
-ax1.set_title("Elbow Method")
-st.pyplot(fig1)
-
-# =========================
-# KMeans Model
-# =========================
-kmeans = KMeans(n_clusters=k, random_state=42)
-df['Cluster'] = kmeans.fit_predict(X_scaled)
-
-st.subheader("Cluster Distribution")
-st.bar_chart(df['Cluster'].value_counts())
-
-# =========================
-# PCA Visualization
-# =========================
-st.subheader("Customer Clusters Visualization")
-
-pca = PCA(n_components=2)
-X_pca = pca.fit_transform(X_scaled)
-centers_pca = pca.transform(kmeans.cluster_centers_)
-
-fig2, ax2 = plt.subplots()
-scatter = ax2.scatter(X_pca[:, 0], X_pca[:, 1], c=df['Cluster'])
-ax2.scatter(
-    centers_pca[:, 0], centers_pca[:, 1],
-    marker='X', s=200
+k = st.sidebar.slider(
+    "Select Number of Clusters (K)",
+    min_value=2,
+    max_value=10,
+    value=4
 )
-ax2.set_xlabel("PCA Component 1")
-ax2.set_ylabel("PCA Component 2")
-ax2.set_title("Customer Segments")
-st.pyplot(fig2)
+
+random_state = st.sidebar.number_input(
+    "Random State (Optional)",
+    min_value=0,
+    value=42
+)
+
+run_button = st.sidebar.button("🟦 Run Clustering")
 
 # =========================
-# Cluster Profiling
+# Validation
 # =========================
-st.subheader("Cluster Profiling (Average Spending)")
-cluster_profile = df.groupby('Cluster')[spending_features].mean()
-st.dataframe(cluster_profile)
+if feature_1 == feature_2:
+    st.warning("⚠️ Please select two different features.")
+    st.stop()
 
 # =========================
-# Business Insights
+# 3️⃣ Clustering Control
 # =========================
-st.subheader("Business Insights")
+if run_button:
 
-st.write("""
-- **Cluster 0**: Retail-focused customers → Bundle grocery & milk products  
-- **Cluster 1**: Premium customers → Priority supply & premium pricing  
-- **Cluster 2**: Bulk buyers → Long-term wholesale contracts  
-- **Cluster 3**: Low spenders → Promotional campaigns
-""")
+    # Prepare data
+    X = df[[feature_1, feature_2]]
+    scaler = StandardScaler()
+    X_scaled = scaler.fit_transform(X)
 
-# =========================
-# Final Dataset
-# =========================
-st.subheader("Final Dataset with Cluster Labels")
-st.dataframe(df.head(20))
+    # KMeans
+    kmeans = KMeans(n_clusters=k, random_state=random_state)
+    clusters = kmeans.fit_predict(X_scaled)
+
+    df["Cluster"] = clusters
+    centers = scaler.inverse_transform(kmeans.cluster_centers_)
+
+    # =========================
+    # 4️⃣ Visualization Section
+    # =========================
+    st.subheader("📊 Cluster Visualization")
+
+    fig, ax = plt.subplots()
+    scatter = ax.scatter(
+        df[feature_1],
+        df[feature_2],
+        c=df["Cluster"]
+    )
+
+    ax.scatter(
+        centers[:, 0],
+        centers[:, 1],
+        s=300,
+        marker="X"
+    )
+
+    ax.set_xlabel(feature_1)
+    ax.set_ylabel(feature_2)
+    ax.set_title("Customer Clusters")
+
+    st.pyplot(fig)
+
+    # =========================
+    # 5️⃣ Cluster Summary Section
+    # =========================
+    st.subheader("📋 Cluster Summary")
+
+    summary = (
+        df.groupby("Cluster")
+        .agg(
+            Count=("Cluster", "count"),
+            Avg_Feature_1=(feature_1, "mean"),
+            Avg_Feature_2=(feature_2, "mean")
+        )
+        .reset_index()
+    )
+
+    st.dataframe(summary)
+
+    # =========================
+    # 6️⃣ Business Interpretation
+    # =========================
+    st.subheader("💡 Business Interpretation")
+
+    for _, row in summary.iterrows():
+        cid = int(row["Cluster"])
+        count = row["Count"]
+
+        if row["Avg_Feature_1"] > summary["Avg_Feature_1"].mean():
+            insight = "High-spending customers"
+        elif row["Avg_Feature_1"] < summary["Avg_Feature_1"].mean():
+            insight = "Budget-conscious customers"
+        else:
+            insight = "Moderate spenders"
+
+        st.write(f"🟢 **Cluster {cid}**: {insight} ({count} customers)")
+
+    # =========================
+    # 7️⃣ User Guidance / Insight Box
+    # =========================
+    st.info(
+        "📌 Customers in the same cluster exhibit similar purchasing behaviour "
+        "and can be targeted with similar business strategies."
+    )
+
+else:
+    st.info("👈 Select features, choose K, and click **Run Clustering** to begin.")
